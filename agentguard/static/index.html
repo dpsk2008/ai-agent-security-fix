@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentGuard: AI Agent Security Console</title>
+<style>
+  :root {
+    --bg: #f5f6f8;
+    --panel: #ffffff;
+    --line: #e1e4ea;
+    --text: #1f2430;
+    --muted: #6b7384;
+    --accent: #3b5bdb;
+    --accent-soft: #e8edff;
+    --ok: #2b8a3e;
+    --ok-soft: #e6f4ea;
+    --bad: #c92a2a;
+    --bad-soft: #fdeaea;
+    --warn: #b7791f;
+    --warn-soft: #fdf3dc;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  header {
+    background: var(--panel);
+    border-bottom: 1px solid var(--line);
+    padding: 14px 28px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .brand { display: flex; align-items: baseline; gap: 10px; }
+  .brand strong { font-size: 18px; letter-spacing: 0.2px; }
+  .brand span { color: var(--muted); font-size: 13px; }
+  .status { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--line); }
+  .dot.up { background: var(--ok); }
+  .dot.down { background: var(--bad); }
+  nav {
+    background: var(--panel);
+    border-bottom: 1px solid var(--line);
+    padding: 0 28px;
+    display: flex;
+    gap: 4px;
+  }
+  nav a {
+    padding: 12px 16px;
+    color: var(--muted);
+    text-decoration: none;
+    border-bottom: 2px solid transparent;
+    font-weight: 500;
+  }
+  nav a:hover { color: var(--text); }
+  nav a.active { color: var(--accent); border-bottom-color: var(--accent); }
+  main { max-width: 1080px; margin: 28px auto; padding: 0 28px; }
+  section { display: none; }
+  section.active { display: block; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .lead { color: var(--muted); margin: 0 0 20px; }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 20px;
+  }
+  .empty { color: var(--muted); }
+  footer { max-width: 1080px; margin: 0 auto 28px; padding: 0 28px; color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><strong>AgentGuard</strong><span>AI Agent Security Console</span></div>
+  <div class="status"><span class="dot" id="dot"></span><span id="status-text">Connecting</span></div>
+</header>
+<nav id="nav">
+  <a href="#overview" data-page="overview">Overview</a>
+  <a href="#approvals" data-page="approvals">Approval Desk</a>
+  <a href="#arena" data-page="arena">Red Team Arena</a>
+  <a href="#audit" data-page="audit">Audit Trail</a>
+</nav>
+<main>
+  <section id="overview">
+    <h1>Overview</h1>
+    <p class="lead">Security metrics, calculated from what the assistant actually did.</p>
+    <div class="panel empty">Metrics appear here once the audit trail is connected.</div>
+  </section>
+  <section id="approvals">
+    <h1>Approval Desk</h1>
+    <p class="lead">A person approves or rejects every email and every discount above 10%.</p>
+    <div class="panel empty">Coming in the next step.</div>
+  </section>
+  <section id="arena">
+    <h1>Red Team Arena</h1>
+    <p class="lead">Five simulated attacks against the real, secured assistant.</p>
+    <div class="panel empty">Coming in a later step.</div>
+  </section>
+  <section id="audit">
+    <h1>Security Audit Trail</h1>
+    <p class="lead">Every action, decision and reason, with a timestamp.</p>
+    <div class="panel empty">Coming in the next step.</div>
+  </section>
+</main>
+<footer>Simulated customer data only. No real emails or external actions.</footer>
+<script>
+  const pages = ["overview", "approvals", "arena", "audit"];
+
+  function show() {
+    const page = pages.includes(location.hash.slice(1)) ? location.hash.slice(1) : "overview";
+    document.querySelectorAll("section").forEach(s => s.classList.toggle("active", s.id === page));
+    document.querySelectorAll("nav a").forEach(a => a.classList.toggle("active", a.dataset.page === page));
+  }
+
+  async function checkHealth() {
+    const dot = document.getElementById("dot");
+    const text = document.getElementById("status-text");
+    try {
+      const response = await fetch("/api/health");
+      const data = await response.json();
+      dot.className = "dot up";
+      text.textContent = "Server running, v" + data.version;
+    } catch (error) {
+      dot.className = "dot down";
+      text.textContent = "Server not reachable";
+    }
+  }
+
+  window.addEventListener("hashchange", show);
+  show();
+  checkHealth();
+</script>
+</body>
+</html>
