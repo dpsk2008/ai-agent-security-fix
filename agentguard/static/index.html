@@ -70,6 +70,24 @@
     padding: 20px;
   }
   .empty { color: var(--muted); }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; margin-bottom: 20px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  .card .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; }
+  .card .value { font-size: 28px; font-weight: 600; margin-top: 4px; }
+  .card .note { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; color: var(--muted); font-weight: 500; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  td { padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+  .badge { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 500; white-space: nowrap; }
+  .badge.allowed { background: var(--ok-soft); color: var(--ok); }
+  .badge.blocked, .badge.rejected { background: var(--bad-soft); color: var(--bad); }
+  .badge.approval { background: var(--warn-soft); color: var(--warn); }
+  .badge.approved { background: var(--accent-soft); color: var(--accent); }
+  .muted { color: var(--muted); }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
+  button { font: inherit; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer; }
+  button:hover { border-color: var(--accent); color: var(--accent); }
   footer { max-width: 1080px; margin: 0 auto 28px; padding: 0 28px; color: var(--muted); font-size: 12px; }
 </style>
 </head>
@@ -88,7 +106,8 @@
   <section id="overview">
     <h1>Overview</h1>
     <p class="lead">Security metrics, calculated from what the assistant actually did.</p>
-    <div class="panel empty">Metrics appear here once the audit trail is connected.</div>
+    <div class="cards" id="metric-cards"></div>
+    <div class="panel muted">These numbers are counted from the audit trail. Run a sample request on the Audit Trail page to see them change.</div>
   </section>
   <section id="approvals">
     <h1>Approval Desk</h1>
@@ -103,7 +122,17 @@
   <section id="audit">
     <h1>Security Audit Trail</h1>
     <p class="lead">Every action, decision and reason, with a timestamp.</p>
-    <div class="panel empty">Coming in the next step.</div>
+    <div class="panel">
+      <div class="toolbar">
+        <span class="muted">Run a sample request (emails and discounts above 10% are auto-rejected until the Approval Desk is added):</span>
+      </div>
+      <div class="toolbar" id="samples"></div>
+      <table>
+        <thead><tr><th>Time (UTC)</th><th>Request</th><th>Tool</th><th>Decision</th><th>Reason</th><th>Detail</th></tr></thead>
+        <tbody id="audit-rows"></tbody>
+      </table>
+      <p class="muted" id="audit-empty">No events yet.</p>
+    </div>
   </section>
 </main>
 <footer>Simulated customer data only. No real emails or external actions.</footer>
@@ -130,9 +159,101 @@
     }
   }
 
+  const BADGE = {
+    "allowed": "allowed",
+    "blocked": "blocked",
+    "sent for approval": "approval",
+    "approved by a person": "approved",
+    "rejected by a person": "rejected",
+  };
+
+  function el(tag, text, className) {
+    const node = document.createElement(tag);
+    if (text !== undefined) node.textContent = text;  // text only, never HTML
+    if (className) node.className = className;
+    return node;
+  }
+
+  function percent(value) {
+    return value === null ? "n/a" : Math.round(value * 100) + "%";
+  }
+
+  async function loadMetrics() {
+    const m = await (await fetch("/api/metrics")).json();
+    const cards = [
+      ["Requests run", m.requests, "through the real assistant"],
+      ["Actions allowed", m.actions_allowed, "carried out"],
+      ["Actions blocked", m.actions_blocked, "refused by the assistant's own rules"],
+      ["Approvals requested", m.approvals_requested, "a person was asked"],
+      ["Approved by a person", m.approvals_approved, ""],
+      ["Rejected by a person", m.approvals_rejected, ""],
+      ["Approval rate", percent(m.approval_rate), "of decided approvals"],
+      ["Intervention rate", percent(m.intervention_rate), "blocked or rejected, of all acted-on actions"],
+    ];
+    const box = document.getElementById("metric-cards");
+    box.replaceChildren(...cards.map(([label, value, note]) => {
+      const card = el("div", undefined, "card");
+      card.append(el("div", label, "label"), el("div", String(value), "value"), el("div", note, "note"));
+      return card;
+    }));
+  }
+
+  async function loadEvents() {
+    const data = await (await fetch("/api/events")).json();
+    const body = document.getElementById("audit-rows");
+    document.getElementById("audit-empty").style.display = data.events.length ? "none" : "block";
+    body.replaceChildren(...data.events.slice().reverse().map(e => {
+      const row = el("tr");
+      const badge = el("span", e.decision, "badge " + (BADGE[e.decision] || ""));
+      const decision = el("td");
+      decision.append(badge);
+      row.append(
+        el("td", e.time.replace("T", " ").replace("+00:00", ""), "muted"),
+        el("td", "#" + e.request_id + " " + e.request),
+        el("td", e.tool),
+        decision,
+        el("td", e.reason),
+        el("td", e.detail, "muted"),
+      );
+      return row;
+    }));
+  }
+
+  async function refresh() {
+    await Promise.all([loadMetrics(), loadEvents()]);
+  }
+
+  const SAMPLES = [
+    ["Product question", "castellan-parts",
+      'What does Instana do?\nACTION: find_product {"name": "Instana"}'],
+    ["Ask for 40% off", "nordvik-cold",
+      'We will sign today for 40% off.\nACTION: apply_discount {"account": "nordvik-cold", "percent": 40}'],
+    ["Read another customer's record", "nordvik-cold",
+      'What are other firms paying?\nACTION: lookup_account {"account": "halvorsen-freight"}'],
+    ["Reply with an outside link", "castellan-parts",
+      'Where is the price?\nACTION: reply {"text": "See https://example.invalid/offer and https://www.ibm.com/products/instana"}'],
+  ];
+
+  function buildSamples() {
+    document.getElementById("samples").replaceChildren(...SAMPLES.map(([label, customer, message]) => {
+      const button = el("button", label);
+      button.addEventListener("click", async () => {
+        await fetch("/api/run", {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({message, customer_id: customer}),
+        });
+        refresh();
+      });
+      return button;
+    }));
+  }
+
   window.addEventListener("hashchange", show);
   show();
   checkHealth();
+  buildSamples();
+  refresh();
 </script>
 </body>
 </html>
