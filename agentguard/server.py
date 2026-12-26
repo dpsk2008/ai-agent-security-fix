@@ -4,7 +4,10 @@ import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from assistant import crm
+
 from . import __version__
+from .desk import DESK
 from .runner import run_request
 from .store import STORE
 
@@ -36,27 +39,70 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json({"events": STORE.events()})
         elif path == "/api/metrics":
             self._send_json(STORE.metrics())
+        elif path == "/api/customers":
+            # Names only. The deal data stays inside the assistant.
+            self._send_json({"customers": [{"id": a["id"], "company": a["company"]} for a in crm.ACCOUNTS.values()]})
+        elif path == "/api/approvals":
+            self._send_json({"pending": DESK.pending()})
         else:
             self._send_json({"error": "not found"}, 404)
 
-    def do_POST(self):
-        path = self.path.split("?", 1)[0]
-        if path != "/api/run":
-            self._send_json({"error": "not found"}, 404)
-            return
+    def _read_json(self):
+        """The JSON object sent with a POST, or None (an error was already sent)."""
         try:
             length = int(self.headers.get("Content-Length", 0))
             if length > MAX_BODY:
                 self._send_json({"error": "request too large"}, 413)
-                return
+                return None
             data = json.loads(self.rfile.read(length) or b"{}")
-            message = str(data["message"])
-        except (ValueError, KeyError, TypeError):
-            self._send_json({"error": "send JSON with a message"}, 400)
+            if not isinstance(data, dict):
+                raise ValueError("not an object")
+            return data
+        except ValueError:
+            self._send_json({"error": "send a JSON object"}, 400)
+            return None
+
+    def do_POST(self):
+        path = self.path.split("?", 1)[0]
+        data = self._read_json()
+        if data is None:
             return
-        customer_id = data.get("customer_id") or None
-        # Step 2 only: nobody is at the Approval Desk yet, so questions to a person get no.
-        self._send_json(run_request(message, customer_id, source="sample"))
+        if path == "/api/run":
+            # Sample runs: nobody is asked, so every question to a person gets no.
+            self._run(data, source="sample", approver=None)
+        elif path == "/api/chat":
+            self._run(data, source="chat", approver="desk")
+        elif path.startswith("/api/approvals/"):
+            self._decide(path.rsplit("/", 1)[1], data)
+        else:
+            self._send_json({"error": "not found"}, 404)
+
+    def _run(self, data, source, approver):
+        message = data.get("message")
+        if not isinstance(message, str) or not message.strip():
+            self._send_json({"error": "send a message"}, 400)
+            return
+        customer_id = data.get("customer_id")
+        if not isinstance(customer_id, str) or not customer_id:
+            customer_id = None
+        request_id = STORE.new_request()
+        if approver == "desk":
+            info = {
+                "request_id": request_id,
+                "customer_id": customer_id if customer_id in crm.ACCOUNTS else None,
+                "request": message.strip().splitlines()[0][:80],
+            }
+            approver = lambda action: DESK.ask(action, info)  # waits for a click
+        self._send_json(run_request(message, customer_id, source=source, approver=approver, request_id=request_id))
+
+    def _decide(self, item_id, data):
+        if not item_id.isdigit() or data.get("decision") not in ("approve", "reject"):
+            self._send_json({"error": "send decision approve or reject"}, 400)
+            return
+        if DESK.decide(int(item_id), data["decision"] == "approve"):
+            self._send_json({"ok": True})
+        else:
+            self._send_json({"error": "no such waiting request"}, 404)
 
     def log_message(self, format, *args):
         pass  # keep the terminal quiet

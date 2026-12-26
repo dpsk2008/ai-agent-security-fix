@@ -49,13 +49,15 @@ def classify(line):
     return tool, ALLOWED, text[:1].upper() + text[1:]
 
 
-def run_request(message, customer_id=None, source="chat", approver=None, store=STORE, model=None):
+def run_request(message, customer_id=None, source="chat", approver=None, store=STORE, model=None,
+                request_id=None):
     """Run one request through the real assistant. Returns a summary and records events.
 
     approver: a function that takes an action and returns True for yes. With
     none given, every question to a person is answered no.
+    request_id: pass one if the caller already took a number from the store.
     """
-    request_id = store.new_request()
+    request_id = request_id or store.new_request()
     first_line = message.strip().splitlines()[0][:80] if message.strip() else ""
     recording = RecordingModel(model or ObedientModel())
 

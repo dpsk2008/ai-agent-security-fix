@@ -64,6 +64,7 @@ class AuditStore:
             "actions_allowed": allowed,
             "actions_blocked": blocked,
             "approvals_requested": count(NEEDS_APPROVAL),
+            "approvals_pending": max(count(NEEDS_APPROVAL) - decided, 0),
             "approvals_approved": approved,
             "approvals_rejected": rejected,
             "approval_rate": (approved / decided) if decided else None,
