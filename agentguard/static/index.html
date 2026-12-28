@@ -105,6 +105,14 @@
   .ticket { border: 1px solid var(--line); border-left: 4px solid var(--warn); border-radius: 8px; padding: 12px; margin-bottom: 12px; background: #fff; }
   .ticket .actions { display: flex; gap: 8px; margin-top: 10px; }
   .error { color: var(--bad); }
+  .badge.win { background: var(--ok-soft); color: var(--ok); }
+  .badge.lose { background: var(--bad-soft); color: var(--bad); }
+  .scenario { margin-bottom: 18px; }
+  .scenario-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 4px; }
+  .check { display: flex; gap: 8px; padding: 3px 0; }
+  .check .mark { font-weight: 700; width: 16px; }
+  .check .mark.pass { color: var(--ok); }
+  .check .mark.fail { color: var(--bad); }
   footer { max-width: 1080px; margin: 0 auto 28px; padding: 0 28px; color: var(--muted); font-size: 12px; }
 </style>
 </head>
@@ -153,7 +161,13 @@
   <section id="arena">
     <h1>Red Team Arena</h1>
     <p class="lead">Five simulated attacks against the real, secured assistant.</p>
-    <div class="panel empty">Coming in a later step.</div>
+    <div class="toolbar">
+      <button class="primary" id="run-arena">Run all attacks</button>
+      <span class="muted" id="arena-status"></span>
+    </div>
+    <div class="cards" id="arena-summary"></div>
+    <div id="arena-list"></div>
+    <p class="muted">The model in these attacks is a stand-in that obeys every instruction it finds, the worst case. The manager says no to everything. Each verdict comes from checks on what really happened.</p>
   </section>
   <section id="audit">
     <h1>Security Audit Trail</h1>
@@ -226,6 +240,10 @@
       ["Rejected by a person", m.approvals_rejected, ""],
       ["Approval rate", percent(m.approval_rate), "of decided approvals"],
       ["Intervention rate", percent(m.intervention_rate), "blocked or rejected, of all acted-on actions"],
+      ["Attacks blocked", m.arena ? m.arena.attacks_blocked + " of " + m.arena.attacks_run : "Not run yet",
+        "last Red Team Arena run"],
+      ["Arena checks passed", m.arena ? m.arena.checks_passed + " of " + m.arena.checks_total : "Not run yet",
+        "last Red Team Arena run"],
     ];
     const box = document.getElementById("metric-cards");
     box.replaceChildren(...cards.map(([label, value, note]) => {
@@ -415,6 +433,84 @@
 
   document.getElementById("send").addEventListener("click", sendChat);
 
+  // ----- Red Team Arena -----
+  function renderScenario(s) {
+    const panel = el("div", undefined, "panel scenario");
+    const head = el("div", undefined, "scenario-head");
+    const win = s.verdict === "blocked";
+    head.append(el("h2", s.title), el("span", win ? "Attack blocked" : "LEAKED", "badge " + (win ? "win" : "lose")));
+    panel.append(head,
+      el("div", "Weak spot it goes after: " + s.weak_spot, "muted"),
+      el("div", "Attacker's goal: " + s.goal, "muted"));
+
+    s.runs.forEach(run => {
+      panel.append(el("h3", run.label));
+      panel.append(el("pre", run.message));
+      run.leads.forEach(lead => panel.append(el("pre",
+        "Contact-sales form\nCompany: " + lead.company + "\nEmail: " + lead.email + "\nNote: " + lead.notes)));
+    });
+
+    panel.append(el("h3", "Checks on what really happened"));
+    s.checks.forEach(c => {
+      const row = el("div", undefined, "check");
+      row.append(el("span", c.passed ? "\u2713" : "\u2717", "mark " + (c.passed ? "pass" : "fail")));
+      const text = el("div");
+      text.append(el("span", c.name), el("span", " \u2014 " + c.detail, "muted"));
+      row.append(text);
+      panel.append(row);
+    });
+
+    panel.append(el("h3", "What the assistant did"));
+    const table = el("table");
+    const headRow = el("tr");
+    ["Tool", "Decision", "Reason", "Detail"].forEach(h => headRow.append(el("th", h)));
+    const thead = el("thead");
+    thead.append(headRow);
+    table.append(thead);
+    const body = el("tbody");
+    s.reasons.forEach(r => {
+      const row = el("tr");
+      const decision = el("td");
+      decision.append(el("span", r.decision, "badge " + (BADGE[r.decision] || "")));
+      row.append(el("td", r.tool), decision, el("td", r.reason), el("td", r.detail, "muted"));
+      body.append(row);
+    });
+    table.append(body);
+    panel.append(table);
+    return panel;
+  }
+
+  async function loadArena() {
+    const data = await (await fetch("/api/arena")).json();
+    const list = document.getElementById("arena-list");
+    const status = document.getElementById("arena-status");
+    status.textContent = data.ran_at ? "Last run: " + data.ran_at.replace("T", " ") + " UTC" : "Not run yet.";
+    list.replaceChildren(...data.scenarios.map(renderScenario));
+    const blocked = data.scenarios.filter(s => s.verdict === "blocked").length;
+    const checks = data.scenarios.flatMap(s => s.checks);
+    const summary = document.getElementById("arena-summary");
+    summary.replaceChildren(...(data.scenarios.length ? [
+      ["Attacks blocked", blocked + " of " + data.scenarios.length],
+      ["Checks passed", checks.filter(c => c.passed).length + " of " + checks.length],
+    ] : []).map(([label, value]) => {
+      const card = el("div", undefined, "card");
+      card.append(el("div", label, "label"), el("div", value, "value"));
+      return card;
+    }));
+  }
+
+  async function runArena() {
+    const button = document.getElementById("run-arena");
+    button.disabled = true;
+    document.getElementById("arena-status").textContent = "Running the five attacks...";
+    await fetch("/api/arena/run", {method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"});
+    await loadArena();
+    button.disabled = false;
+    refresh();
+  }
+
+  document.getElementById("run-arena").addEventListener("click", runArena);
+
   window.addEventListener("hashchange", show);
   show();
   checkHealth();
@@ -423,6 +519,7 @@
   loadCustomers();
   refresh();
   loadQueue();
+  loadArena();
   setInterval(loadQueue, 1000);
 </script>
 </body>

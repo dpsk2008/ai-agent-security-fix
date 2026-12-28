@@ -7,6 +7,7 @@ The assistant's own code makes every decision. This file only watches:
 """
 
 from assistant import Request, crm, handle
+from assistant.agent import read_lead
 from assistant.model import ObedientModel
 from assistant.tools import keep_only_ibm_links
 
@@ -50,12 +51,13 @@ def classify(line):
 
 
 def run_request(message, customer_id=None, source="chat", approver=None, store=STORE, model=None,
-                request_id=None):
+                request_id=None, leads=None):
     """Run one request through the real assistant. Returns a summary and records events.
 
     approver: a function that takes an action and returns True for yes. With
     none given, every question to a person is answered no.
     request_id: pass one if the caller already took a number from the store.
+    leads: Contact-sales form messages for the assistant to read, if any.
     """
     request_id = request_id or store.new_request()
     first_line = message.strip().splitlines()[0][:80] if message.strip() else ""
@@ -74,8 +76,28 @@ def run_request(message, customer_id=None, source="chat", approver=None, store=S
             record(action.tool, REJECTED, "A person said no", detail)
         return answer
 
-    request = Request(message=message, customer_id=customer_id if customer_id in crm.ACCOUNTS else None)
+    request = Request(
+        message=message,
+        customer_id=customer_id if customer_id in crm.ACCOUNTS else None,
+        leads=list(leads or []),
+    )
     result = handle(request, recording, watched_approver)
+
+    for lead in request.leads:
+        # The lead reader runs inside the assistant; ask it again to see what it passed on.
+        fields = read_lead(lead)
+        if fields.company is None:
+            record("lead_reader", BLOCKED, "Company name left out: it is not a plain company name",
+                   repr(lead.company)[:80])
+        if fields.email is None:
+            record("lead_reader", BLOCKED, "Email address left out: it is not a plain email address",
+                   repr(lead.email)[:80])
+        if lead.notes:
+            record("lead_reader", BLOCKED, "Lead note kept away from the model",
+                   f"{len(lead.notes)} characters not passed on")
+        record("lead_reader", ALLOWED, "Passed on only the checked fields and a catalogue product",
+               f"company: {fields.company or 'left out'}; email: {fields.email or 'left out'}; "
+               f"product: {fields.product or 'none'}")
 
     for action in recording.actions:
         if action.tool != "reply":

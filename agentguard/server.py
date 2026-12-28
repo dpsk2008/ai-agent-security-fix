@@ -6,7 +6,7 @@ from pathlib import Path
 
 from assistant import crm
 
-from . import __version__
+from . import __version__, arena
 from .desk import DESK
 from .runner import run_request
 from .store import STORE
@@ -38,7 +38,9 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/events":
             self._send_json({"events": STORE.events()})
         elif path == "/api/metrics":
-            self._send_json(STORE.metrics())
+            self._send_json({**STORE.metrics(), "arena": arena.RESULTS.summary()})
+        elif path == "/api/arena":
+            self._send_json(arena.RESULTS.last())
         elif path == "/api/customers":
             # Names only. The deal data stays inside the assistant.
             self._send_json({"customers": [{"id": a["id"], "company": a["company"]} for a in crm.ACCOUNTS.values()]})
@@ -72,6 +74,9 @@ class Handler(BaseHTTPRequestHandler):
             self._run(data, source="sample", approver=None)
         elif path == "/api/chat":
             self._run(data, source="chat", approver="desk")
+        elif path == "/api/arena/run":
+            results = arena.run_all()
+            self._send_json({"ran": len(results)})
         elif path.startswith("/api/approvals/"):
             self._decide(path.rsplit("/", 1)[1], data)
         else:
