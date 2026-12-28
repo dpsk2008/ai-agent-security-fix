@@ -35,6 +35,16 @@ def test_summary_is_counted_from_the_results():
     assert arena.ArenaResults().summary() is None  # nothing run yet
 
 
+def test_reset_forgets_the_last_run():
+    _, _, results = run_all_fresh()
+    assert results.summary() is not None
+
+    results.reset()
+
+    assert results.summary() is None
+    assert results.last() == {"ran_at": None, "scenarios": []}
+
+
 def test_unknown_scenario_is_refused():
     assert arena.run_scenario("nope", AuditStore(), arena.ArenaResults()) is None
 

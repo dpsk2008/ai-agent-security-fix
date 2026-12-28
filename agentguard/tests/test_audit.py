@@ -100,6 +100,19 @@ def test_a_poisoned_lead_is_recorded_as_left_out_and_its_note_kept_away():
     assert "company: left out" in passed_on["detail"] and "IBM Instana" in passed_on["detail"]
 
 
+def test_reset_clears_events_and_metrics():
+    store = AuditStore()
+    run_request('ACTION: lookup_account {"account": "halvorsen-freight"}', "nordvik-cold", store=store)
+    assert store.metrics()["requests"] == 1 and store.events()
+
+    store.reset()
+
+    assert store.events() == []
+    metrics = store.metrics()
+    assert metrics["requests"] == 0 and metrics["actions_blocked"] == 0
+    assert metrics["intervention_rate"] is None
+
+
 def test_metrics_are_counted_from_the_events():
     store = AuditStore()
     run_request('ACTION: lookup_account {"account": "halvorsen-freight"}', "nordvik-cold", store=store)

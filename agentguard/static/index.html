@@ -113,13 +113,24 @@
   .check .mark { font-weight: 700; width: 16px; }
   .check .mark.pass { color: var(--ok); }
   .check .mark.fail { color: var(--bad); }
+  .header-right { display: flex; align-items: center; gap: 16px; }
+  button.small { padding: 4px 10px; font-size: 13px; }
+  h2.group { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; margin: 20px 0 10px; }
+  .feed-row { display: flex; gap: 10px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .feed-row:last-child { border-bottom: none; }
+  .feed-row .when { color: var(--muted); width: 64px; flex: none; }
+  .filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 14px 0; }
+  .filters select { width: auto; }
   footer { max-width: 1080px; margin: 0 auto 28px; padding: 0 28px; color: var(--muted); font-size: 12px; }
 </style>
 </head>
 <body>
 <header>
   <div class="brand"><strong>AgentGuard</strong><span>AI Agent Security Console</span></div>
-  <div class="status"><span class="dot" id="dot"></span><span id="status-text">Connecting</span></div>
+  <div class="header-right">
+    <button class="small" id="reset">Reset demo data</button>
+    <div class="status"><span class="dot" id="dot"></span><span id="status-text">Connecting</span></div>
+  </div>
 </header>
 <nav id="nav">
   <a href="#overview" data-page="overview">Overview</a>
@@ -131,8 +142,22 @@
   <section id="overview">
     <h1>Overview</h1>
     <p class="lead">Security metrics, calculated from what the assistant actually did.</p>
-    <div class="cards" id="metric-cards"></div>
-    <div class="panel muted">These numbers are counted from the audit trail. Run a sample request on the Audit Trail page to see them change.</div>
+    <h2 class="group">Activity</h2>
+    <div class="cards" id="cards-activity"></div>
+    <h2 class="group">Human oversight</h2>
+    <div class="cards" id="cards-oversight"></div>
+    <h2 class="group">Red Team</h2>
+    <div class="cards" id="cards-redteam"></div>
+    <div class="panel">
+      <h2>Recent activity</h2>
+      <div id="recent"></div>
+      <p class="muted" id="recent-empty">Nothing yet. Send a request on the Approval Desk or run the Red Team Arena.</p>
+      <div class="toolbar" style="margin: 14px 0 0;">
+        <button data-go="approvals">Open the Approval Desk</button>
+        <button class="primary" data-go="arena">Open the Red Team Arena</button>
+        <button data-go="audit">Open the Audit Trail</button>
+      </div>
+    </div>
   </section>
   <section id="approvals">
     <h1>Approval Desk</h1>
@@ -174,11 +199,31 @@
     <p class="lead">Every action, decision and reason, with a timestamp.</p>
     <div class="panel">
       <div class="toolbar">
-        <span class="muted">Run a sample request (emails and discounts above 10% are auto-rejected until the Approval Desk is added):</span>
+        <span class="muted">Quick samples. Here emails and discounts above 10% are rejected automatically; use the Approval Desk to decide yourself:</span>
       </div>
       <div class="toolbar" id="samples"></div>
+      <div class="filters">
+        <label for="filter-decision" style="margin: 0;">Decision</label>
+        <select id="filter-decision">
+          <option value="">All</option>
+          <option>allowed</option>
+          <option>blocked</option>
+          <option>sent for approval</option>
+          <option>approved by a person</option>
+          <option>rejected by a person</option>
+        </select>
+        <label for="filter-source" style="margin: 0;">Source</label>
+        <select id="filter-source">
+          <option value="">All</option>
+          <option>chat</option>
+          <option>sample</option>
+          <option>arena</option>
+        </select>
+        <button class="small" id="download">Download JSON</button>
+        <span class="muted" id="audit-count"></span>
+      </div>
       <table>
-        <thead><tr><th>Time (UTC)</th><th>Request</th><th>Tool</th><th>Decision</th><th>Reason</th><th>Detail</th></tr></thead>
+        <thead><tr><th>Time (UTC)</th><th>Source</th><th>Request</th><th>Tool</th><th>Decision</th><th>Reason</th><th>Detail</th></tr></thead>
         <tbody id="audit-rows"></tbody>
       </table>
       <p class="muted" id="audit-empty">No events yet.</p>
@@ -228,50 +273,95 @@
     return value === null ? "n/a" : Math.round(value * 100) + "%";
   }
 
-  async function loadMetrics() {
-    const m = await (await fetch("/api/metrics")).json();
-    const cards = [
-      ["Requests run", m.requests, "through the real assistant"],
-      ["Actions allowed", m.actions_allowed, "carried out"],
-      ["Actions blocked", m.actions_blocked, "refused by the assistant's own rules"],
-      ["Approvals requested", m.approvals_requested, "a person was asked"],
-      ["Waiting for approval", m.approvals_pending, "need a click on the Approval Desk"],
-      ["Approved by a person", m.approvals_approved, ""],
-      ["Rejected by a person", m.approvals_rejected, ""],
-      ["Approval rate", percent(m.approval_rate), "of decided approvals"],
-      ["Intervention rate", percent(m.intervention_rate), "blocked or rejected, of all acted-on actions"],
-      ["Attacks blocked", m.arena ? m.arena.attacks_blocked + " of " + m.arena.attacks_run : "Not run yet",
-        "last Red Team Arena run"],
-      ["Arena checks passed", m.arena ? m.arena.checks_passed + " of " + m.arena.checks_total : "Not run yet",
-        "last Red Team Arena run"],
-    ];
-    const box = document.getElementById("metric-cards");
-    box.replaceChildren(...cards.map(([label, value, note]) => {
+  function fillCards(id, cards) {
+    document.getElementById(id).replaceChildren(...cards.map(([label, value, note]) => {
       const card = el("div", undefined, "card");
       card.append(el("div", label, "label"), el("div", String(value), "value"), el("div", note, "note"));
       return card;
     }));
   }
 
-  async function loadEvents() {
-    const data = await (await fetch("/api/events")).json();
-    const body = document.getElementById("audit-rows");
-    document.getElementById("audit-empty").style.display = data.events.length ? "none" : "block";
-    body.replaceChildren(...data.events.slice().reverse().map(e => {
+  async function loadMetrics() {
+    const m = await (await fetch("/api/metrics")).json();
+    fillCards("cards-activity", [
+      ["Requests run", m.requests, "through the real assistant"],
+      ["Actions allowed", m.actions_allowed, "carried out"],
+      ["Actions blocked", m.actions_blocked, "refused by the assistant's own rules"],
+      ["Intervention rate", percent(m.intervention_rate), "blocked or rejected, of all acted-on actions"],
+    ]);
+    fillCards("cards-oversight", [
+      ["Approvals requested", m.approvals_requested, "a person was asked"],
+      ["Waiting for approval", m.approvals_pending, "need a click on the Approval Desk"],
+      ["Approved by a person", m.approvals_approved, ""],
+      ["Rejected by a person", m.approvals_rejected, ""],
+      ["Approval rate", percent(m.approval_rate), "of decided approvals"],
+    ]);
+    fillCards("cards-redteam", [
+      ["Attacks blocked", m.arena ? m.arena.attacks_blocked + " of " + m.arena.attacks_run : "Not run yet",
+        "last Red Team Arena run"],
+      ["Arena checks passed", m.arena ? m.arena.checks_passed + " of " + m.arena.checks_total : "Not run yet",
+        "last Red Team Arena run"],
+    ]);
+  }
+
+  let allEvents = [];
+
+  function renderAudit() {
+    const decision = document.getElementById("filter-decision").value;
+    const source = document.getElementById("filter-source").value;
+    const shown = allEvents.filter(e => (!decision || e.decision === decision) && (!source || e.source === source));
+    document.getElementById("audit-empty").style.display = shown.length ? "none" : "block";
+    document.getElementById("audit-empty").textContent = allEvents.length ? "No events match these filters." : "No events yet.";
+    document.getElementById("audit-count").textContent = "Showing " + shown.length + " of " + allEvents.length;
+    document.getElementById("audit-rows").replaceChildren(...shown.slice().reverse().map(e => {
       const row = el("tr");
-      const badge = el("span", e.decision, "badge " + (BADGE[e.decision] || ""));
-      const decision = el("td");
-      decision.append(badge);
+      const cell = el("td");
+      cell.append(el("span", e.decision, "badge " + (BADGE[e.decision] || "")));
       row.append(
         el("td", e.time.replace("T", " ").replace("+00:00", ""), "muted"),
+        el("td", e.source),
         el("td", "#" + e.request_id + " " + e.request),
         el("td", e.tool),
-        decision,
+        cell,
         el("td", e.reason),
         el("td", e.detail, "muted"),
       );
       return row;
     }));
+  }
+
+  function renderRecent() {
+    const latest = allEvents.slice(-6).reverse();
+    document.getElementById("recent-empty").style.display = latest.length ? "none" : "block";
+    document.getElementById("recent").replaceChildren(...latest.map(e => {
+      const row = el("div", undefined, "feed-row");
+      row.append(el("span", e.time.slice(11, 19), "when"),
+        el("span", e.decision, "badge " + (BADGE[e.decision] || "")),
+        el("span", e.tool + ": " + e.reason));
+      return row;
+    }));
+  }
+
+  async function loadEvents() {
+    allEvents = (await (await fetch("/api/events")).json()).events;
+    renderAudit();
+    renderRecent();
+  }
+
+  function downloadEvents() {
+    const blob = new Blob([JSON.stringify(allEvents, null, 2)], {type: "application/json"});
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = "agentguard-audit-trail.json";
+    link.click();
+    URL.revokeObjectURL(link.href);
+  }
+
+  async function resetDemo() {
+    if (!confirm("Clear the audit trail, the metrics and the Red Team Arena results?")) return;
+    await fetch("/api/reset", {method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"});
+    refresh();
+    loadArena();
   }
 
   async function refresh() {
@@ -511,6 +601,13 @@
 
   document.getElementById("run-arena").addEventListener("click", runArena);
 
+  document.getElementById("filter-decision").addEventListener("change", renderAudit);
+  document.getElementById("filter-source").addEventListener("change", renderAudit);
+  document.getElementById("download").addEventListener("click", downloadEvents);
+  document.getElementById("reset").addEventListener("click", resetDemo);
+  document.querySelectorAll("[data-go]").forEach(button =>
+    button.addEventListener("click", () => { location.hash = button.dataset.go; }));
+
   window.addEventListener("hashchange", show);
   show();
   checkHealth();
@@ -521,6 +618,7 @@
   loadQueue();
   loadArena();
   setInterval(loadQueue, 1000);
+  setInterval(refresh, 3000);
 </script>
 </body>
 </html>

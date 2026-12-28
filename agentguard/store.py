@@ -48,6 +48,12 @@ class AuditStore:
         with self._lock:
             return list(self._events)
 
+    def reset(self):
+        """Forget every event and start counting requests from zero."""
+        with self._lock:
+            self._events.clear()
+            self._requests = 0
+
     def metrics(self):
         """Counts and rates, calculated from the stored events."""
         events = self.events()

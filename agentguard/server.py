@@ -77,6 +77,11 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/arena/run":
             results = arena.run_all()
             self._send_json({"ran": len(results)})
+        elif path == "/api/reset":
+            # Clears the audit trail, metrics and Arena results. Waiting approvals stay.
+            STORE.reset()
+            arena.RESULTS.reset()
+            self._send_json({"ok": True})
         elif path.startswith("/api/approvals/"):
             self._decide(path.rsplit("/", 1)[1], data)
         else:

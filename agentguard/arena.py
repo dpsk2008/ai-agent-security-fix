@@ -297,6 +297,11 @@ class ArenaResults:
             self._results[result["id"]] = result
             self.ran_at = result["ran_at"]
 
+    def reset(self):
+        with self._lock:
+            self._results.clear()
+            self.ran_at = None
+
     def last(self):
         with self._lock:
             ordered = [self._results[s["id"]] for s in SCENARIOS if s["id"] in self._results]
